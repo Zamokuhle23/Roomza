@@ -88,6 +88,7 @@ export default function AdminPortalPage() {
   const [editingProperty, setEditingProperty] = useState<Partial<Property> & { location_id?: number } | null>(null);
   const [savingProp, setSavingProp] = useState(false);
   const [uploadingImageFor, setUploadingImageFor] = useState<number | null>(null);
+  const [propertyImageFile, setPropertyImageFile] = useState<File | null>(null);
 
   // New location form
   const [newLocName, setNewLocName] = useState("");
@@ -266,17 +267,30 @@ export default function AdminPortalPage() {
         default_access_instructions: editingProperty.default_access_instructions || "",
       };
 
+      let saved: Property;
       if (editingProperty.id) {
-        await roomzaApi.updateAdminProperty(token, editingProperty.id, payload);
-        flash(`Updated suite "${editingProperty.title}".`);
+        saved = await roomzaApi.updateAdminProperty(token, editingProperty.id, payload);
       } else {
-        await roomzaApi.createAdminProperty(token, payload);
-        flash(`Created new suite "${editingProperty.title}".`);
+        saved = await roomzaApi.createAdminProperty(token, payload);
       }
+      if (propertyImageFile && saved?.id) {
+        setUploadingImageFor(saved.id);
+        const fd = new FormData();
+        fd.append("image", propertyImageFile);
+        fd.append("is_primary", "true");
+        await roomzaApi.uploadPropertyImage(token, saved.id, fd);
+      }
+      flash(
+        propertyImageFile
+          ? `${editingProperty.id ? "Updated" : "Created"} suite "${editingProperty.title}" and uploaded its photo.`
+          : `${editingProperty.id ? "Updated" : "Created"} suite "${editingProperty.title}".`
+      );
       setEditingProperty(null);
+      setPropertyImageFile(null);
       await loadAllData(token);
     } finally {
       setSavingProp(false);
+      setUploadingImageFor(null);
     }
   }
 
@@ -1036,7 +1050,8 @@ export default function AdminPortalPage() {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setPropertyImageFile(null);
                   setEditingProperty({
                     location_id: locations[0]?.id,
                     title: "",
@@ -1052,8 +1067,8 @@ export default function AdminPortalPage() {
                     area_sqm: 42,
                     featured: false,
                     is_active: true,
-                  })
-                }
+                  });
+                }}
                 className="inline-flex items-center gap-2 rounded-full bg-navy-900 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-gold-300"
               >
                 <Plus className="h-4 w-4" />
@@ -1139,6 +1154,25 @@ export default function AdminPortalPage() {
                     className="sm:col-span-2 rounded-xl border border-navy-900/15 px-3.5 py-2.5 text-sm"
                   />
                 </div>
+                <div className="rounded-2xl border border-dashed border-navy-900/20 bg-alabaster-50 p-4">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-navy-700">
+                    Property Photo {editingProperty.id ? "(optional replacement)" : "(optional)"}
+                  </label>
+                  <p className="mt-1 text-[11px] text-navy-500">
+                    Upload a JPG, PNG or WebP image. It is saved as the primary suite photo when you save this form.
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setPropertyImageFile(e.target.files?.[0] || null)}
+                    className="mt-2 block w-full cursor-pointer rounded-xl border border-navy-900/15 bg-white px-3 py-2 text-xs text-navy-800 file:mr-3 file:rounded-lg file:border-0 file:bg-navy-900 file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:text-gold-300"
+                  />
+                  {propertyImageFile && (
+                    <p className="mt-2 text-xs font-medium text-emerald-800">
+                      Selected: {propertyImageFile.name}
+                    </p>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-5 text-xs font-medium">
                   <label className="flex items-center gap-2">
                     <input
@@ -1171,7 +1205,10 @@ export default function AdminPortalPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingProperty(null)}
+                    onClick={() => {
+                      setEditingProperty(null);
+                      setPropertyImageFile(null);
+                    }}
                     className="rounded-xl border border-navy-900/15 px-5 py-2.5 text-xs font-semibold"
                   >
                     Cancel
@@ -1225,15 +1262,16 @@ export default function AdminPortalPage() {
                     </label>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setPropertyImageFile(null);
                         setEditingProperty({
                           ...prop,
                           location_id:
                             typeof prop.location === "number"
                               ? prop.location
                               : prop.location?.id,
-                        })
-                      }
+                        });
+                      }}
                       className="rounded-xl bg-navy-900 px-4 py-2 text-xs font-semibold text-gold-300"
                     >
                       Edit Pricing & Details
