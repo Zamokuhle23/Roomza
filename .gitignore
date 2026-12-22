@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Django local data
+backend/db.sqlite3
+backend/db.sqlite3-journal
+backend/media/
+backend/private_media/
+backend/staticfiles/
+backend/logs/
+*.log
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!backend/.env.production.example
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.vercel/
+frontend/tsconfig.tsbuildinfo
+frontend/next-env.d.ts
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
