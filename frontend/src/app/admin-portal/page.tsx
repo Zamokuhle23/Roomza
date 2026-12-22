@@ -247,8 +247,14 @@ export default function AdminPortalPage() {
     if (!token || !editingProperty) return;
     setSavingProp(true);
     try {
+      const locationId =
+        editingProperty.location_id || editingProperty.location?.id || locations[0]?.id;
+      if (!locationId) {
+        flash("No operating location exists yet. Add a location in the Locations tab before saving a suite.", true);
+        return;
+      }
       const payload = {
-        location: editingProperty.location_id || editingProperty.location?.id || locations[0]?.id,
+        location: locationId,
         title: editingProperty.title,
         tagline: editingProperty.tagline || "",
         description: editingProperty.description || "",
@@ -288,6 +294,13 @@ export default function AdminPortalPage() {
       setEditingProperty(null);
       setPropertyImageFile(null);
       await loadAllData(token);
+    } catch (err) {
+      flash(
+        err instanceof ApiError
+          ? err.message
+          : "Could not save this suite. Check the details and try again.",
+        true
+      );
     } finally {
       setSavingProp(false);
       setUploadingImageFor(null);
@@ -1094,19 +1107,31 @@ export default function AdminPortalPage() {
                     }
                     className="rounded-xl border border-navy-900/15 px-3.5 py-2.5 text-sm"
                   />
-                  <select
-                    value={editingProperty.location_id || editingProperty.location?.id || ""}
-                    onChange={(e) =>
-                      setEditingProperty((p) => ({ ...p, location_id: Number(e.target.value) }))
-                    }
-                    className="rounded-xl border border-navy-900/15 px-3.5 py-2.5 text-sm"
-                  >
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div>
+                    <select
+                      required
+                      value={editingProperty.location_id || editingProperty.location?.id || ""}
+                      onChange={(e) =>
+                        setEditingProperty((p) => ({
+                          ...p,
+                          location_id: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full rounded-xl border border-navy-900/15 px-3.5 py-2.5 text-sm"
+                    >
+                      {locations.length === 0 && <option value="">No locations yet</option>}
+                      {locations.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                    </select>
+                    {locations.length === 0 && (
+                      <p className="mt-1 text-[11px] text-rose-700">
+                        Add an operating location in the Locations tab first.
+                      </p>
+                    )}
+                  </div>
                   <input
                     placeholder="Short Tagline"
                     value={editingProperty.tagline || ""}
