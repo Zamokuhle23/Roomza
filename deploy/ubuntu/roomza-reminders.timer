@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ROOMZA viewing reminders every 5 minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+AccuracySec=10s
+Persistent=true
+Unit=roomza-reminders.service
+
+[Install]
+WantedBy=timers.target

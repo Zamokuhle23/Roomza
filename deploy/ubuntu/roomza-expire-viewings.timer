@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ROOMZA rental viewing expiry every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=true
+Unit=roomza-expire-viewings.service
+
+[Install]
+WantedBy=timers.target

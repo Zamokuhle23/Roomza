@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ROOMZA PostgreSQL backup daily
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+AccuracySec=5m
+Persistent=true
+Unit=roomza-backup.service
+
+[Install]
+WantedBy=timers.target

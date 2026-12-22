@@ -1,0 +1,11 @@
+[Unit]
+Description=Run ROOMZA rental payment polling every 2 minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/2:00
+AccuracySec=15s
+Persistent=true
+Unit=roomza-poll-payments.service
+
+[Install]
+WantedBy=timers.target

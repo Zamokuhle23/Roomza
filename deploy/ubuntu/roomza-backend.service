@@ -1,0 +1,30 @@
+[Unit]
+Description=ROOMZA Backend API (Django + Gunicorn)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/Roomza/backend
+EnvironmentFile=/home/ubuntu/Roomza/backend/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/Roomza/backend/venv/bin/gunicorn config.wsgi:application --config /home/ubuntu/Roomza/backend/config/gunicorn.conf.py
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=mixed
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

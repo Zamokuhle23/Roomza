@@ -307,9 +307,36 @@ IDENTITY_RETENTION_DAYS=30
 
 ---
 
+## Production Deployment (Ubuntu backend + Vercel frontend)
+
+- **Backend API:** `https://roomza-api.145.241.187.64.sslip.io` (HTTPS via Let's Encrypt/Nginx). Gunicorn listens internally on the new port `127.0.0.1:8010`, service `roomza-backend.service`.
+- **Repository checkout on Ubuntu:** `/home/ubuntu/Roomza` (app at `/home/ubuntu/Roomza/backend`), pulled from `https://github.com/Zamokuhle23/Roomza.git` branch `main`. Runtime `.env` (chmod `600`) is untracked on the server.
+- **Persistent storage:** `/home/ubuntu/roomza-shared/{media,private_media,staticfiles}`; private media is `700`. PostgreSQL database `roomza` uses a dedicated role; Redis uses cache DB `3`.
+- **Reverse proxy:** Nginx config in `deploy/ubuntu/roomza-api.conf`, bootstrap ACME config `roomza-api.bootstrap.conf`. Let's Encrypt renewal is handled by Certbot.
+- **Hardening:** `DJANGO_DEBUG=False`, strong secret key, host/CORS restrictions, HTTPS redirect, secure cookies, HSTS preload, WhiteNoise static serving, reverse-proxy SSL header, deploy check passes with no warnings. Identity remains `manual` review; MoMo and WhatsApp credentials remain unset.
+- **Scheduled systemd timers:** `roomza-expire-viewings.timer` (every minute), `roomza-reminders.timer` (every 5 minutes), `roomza-poll-payments.timer` (every 2 minutes), `roomza-purge-documents.timer` (daily), `roomza-backup.timer` (daily `pg_dump` to `/home/ubuntu/roomza-backups`, 14-day retention; verify/off-site copies still recommended).
+- **Deploy/update on Ubuntu:**
+  ```bash
+  cd /home/ubuntu/Roomza
+  git pull --ff-only origin main
+  cd backend
+  ./venv/bin/pip install -r requirements.txt
+  ./venv/bin/python manage.py migrate --noinput
+  ./venv/bin/python manage.py collectstatic --noinput
+  ./venv/bin/python manage.py check --deploy
+  sudo systemctl restart roomza-backend.service
+  sudo systemctl status roomza-backend.service --no-pager
+  sudo journalctl -u roomza-backend.service -n 50 --no-pager
+  ```
+- **Vercel frontend:** set project root to `frontend`, environment variable `NEXT_PUBLIC_API_URL=https://roomza-api.145.241.187.64.sslip.io/api` (include `/api`), then redeploy. Update backend `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES` and `ROOMZA_PUBLIC_BASE_URL` to the final Vercel domain and restart `roomza-backend`.
+- **Admin:** `https://roomza-api.145.241.187.64.sslip.io/django-admin/`. Create a new admin with `createsuperuser`; do not run `seed_roomza` in production.
+- **Still intentionally disabled:** MTN MoMo, WhatsApp/Meta, external AI/identity providers. Payment endpoints return a controlled not-configured error until credentials and callback URLs are added. Legal/regulatory review and off-site backup/monitoring remain operational/account-owner tasks.
+
+---
+
 ## Production Notes (PostgreSQL, Redis & Smart Locks)
 
-1. Set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`, and `REDIS_URL` in `backend/.env` (see `docker-compose.yml`).
+1. Use the deployed Ubuntu PostgreSQL/Redis setup or set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`, and `REDIS_URL` in `backend/.env` (see `.env.production.example` and `deploy/ubuntu/`).
 2. Smart-lock integration hooks are abstracted in `backend/apps/core/providers.py` (`BaseSmartLockProvider`), ready for TTLock/August/Yale/MQTT adapters.
-3. MTN MoMo payments are implemented in `backend/apps/payments/` (see the section above).
-4. WhatsApp, AI assistant and identity verification are implemented in `backend/apps/whatsapp/` and `backend/apps/identity/` (see the section above); schedule `purge_identity_documents` and configure private media storage and backups.
+3. MTN MoMo payments are implemented in `backend/apps/payments/` (see the section above) but production credentials are not configured yet.
+4. WhatsApp, AI assistant and identity verification are implemented in `backend/apps/whatsapp/` and `backend/apps/identity/` (see the section above); schedule `purge_identity_documents` and configure private media storage and backups using the systemd timers in `deploy/ubuntu/`.
