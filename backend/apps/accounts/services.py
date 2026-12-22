@@ -207,7 +207,7 @@ def request_customer_email_code(email: str | None, *, requested_ip: str | None =
     code = f"{secrets.randbelow(1_000_000):06d}"
     code_row = None
     with transaction.atomic():
-        locked_customer = Customer.objects.select_for_update().select_related("user").get(pk=customer.pk)
+        locked_customer = Customer.objects.select_for_update().get(pk=customer.pk)
         if not locked_customer.user_id or not locked_customer.user.is_active:
             return generic
         active_codes = EmailLoginCode.objects.select_for_update().filter(
@@ -272,7 +272,6 @@ def authenticate_customer_with_email_code(email: str | None, code: str | None) -
     with transaction.atomic():
         customer = (
             Customer.objects.select_for_update()
-            .select_related("user")
             .filter(email__iexact=normalized_email, user__isnull=False)
             .order_by("-updated_at")
             .first()
