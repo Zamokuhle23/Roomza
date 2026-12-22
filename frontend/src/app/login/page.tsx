@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, KeyRound, Loader2, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowLeft, KeyRound, Loader2, Lock, LogIn, Mail, MailCheck, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -14,15 +14,29 @@ function LoginForm() {
   const registerHref =
     nextPath !== "/" ? `/register?next=${encodeURIComponent(nextPath)}` : "/register";
 
+  const [mode, setMode] = useState<"password" | "email">("password");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
 
-  async function handleSubmit(event: React.FormEvent) {
+  function switchMode(nextMode: "password" | "email") {
+    setMode(nextMode);
+    setError(null);
+    setInfo(null);
+  }
+
+  async function handlePasswordSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting) return;
     setError(null);
+    setInfo(null);
     if (!identifier.trim() || !password) {
       setError("Enter your email or phone number and your ROOMZA account password.");
       return;
@@ -40,6 +54,66 @@ function LoginForm() {
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRequestCode() {
+    if (sendingCode) return;
+    const cleanEmail = email.trim();
+    setError(null);
+    setInfo(null);
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("Enter the email address linked to your ROOMZA account.");
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const response = await roomzaApi.customerRequestEmailCode(cleanEmail);
+      setCodeSent(true);
+      setCode("");
+      setInfo(response.detail);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not send a sign-in code right now. Please try again."
+      );
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
+  async function handleEmailCodeSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (verifyingCode) return;
+    const cleanEmail = email.trim();
+    const cleanCode = code.replace(/\s/g, "").trim();
+    setError(null);
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("Enter the email address linked to your ROOMZA account.");
+      return;
+    }
+    if (!codeSent) {
+      setError("Request a sign-in code for your email first.");
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError("Enter the 6-digit code from your ROOMZA email.");
+      return;
+    }
+    setVerifyingCode(true);
+    try {
+      const auth = await roomzaApi.customerVerifyEmailCode(cleanEmail, cleanCode);
+      saveCustomerAuth(auth);
+      router.replace(nextPath);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not verify that code right now. Please try again."
+      );
+    } finally {
+      setVerifyingCode(false);
     }
   }
 
@@ -71,80 +145,218 @@ function LoginForm() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5 p-6 sm:p-8">
+          <div className="border-b border-navy-900/10 px-6 pt-5 sm:px-8">
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-alabaster-100 p-1.5" role="tablist" aria-label="Sign in method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "password"}
+                onClick={() => switchMode("password")}
+                className={`rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider transition ${
+                  mode === "password" ? "bg-navy-900 text-gold-300 shadow-sm" : "text-navy-600 hover:text-navy-900"
+                }`}
+              >
+                Password
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "email"}
+                onClick={() => switchMode("email")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider transition ${
+                  mode === "email" ? "bg-navy-900 text-gold-300 shadow-sm" : "text-navy-600 hover:text-navy-900"
+                }`}
+              >
+                <MailCheck className="h-3.5 w-3.5" />
+                Email code
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={mode === "password" ? handlePasswordSubmit : handleEmailCodeSubmit}
+            className="space-y-5 p-6 sm:p-8"
+          >
             {error && (
               <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
                 {error}
               </div>
             )}
-
-            <div>
-              <label
-                htmlFor="login-identifier"
-                className="text-xs font-semibold uppercase tracking-wider text-navy-600"
-              >
-                Email or phone number
-              </label>
-              <div className="relative mt-1.5">
-                <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
-                <input
-                  id="login-identifier"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(event) => setIdentifier(event.target.value)}
-                  placeholder="you@example.sz or +268 76XX XXXX"
-                  className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 text-sm text-navy-900 focus:border-gold-400 focus:outline-none"
-                />
+            {info && !error && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                {info}
               </div>
-            </div>
+            )}
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="text-xs font-semibold uppercase tracking-wider text-navy-600"
-              >
-                Password
-              </label>
-              <div className="relative mt-1.5">
-                <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
-                <input
-                  id="login-password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Your account password"
-                  className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 text-sm text-navy-900 focus:border-gold-400 focus:outline-none"
-                />
-              </div>
-            </div>
+            {mode === "password" ? (
+              <>
+                <div>
+                  <label
+                    htmlFor="login-identifier"
+                    className="text-xs font-semibold uppercase tracking-wider text-navy-600"
+                  >
+                    Email or phone number
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
+                    <input
+                      id="login-identifier"
+                      type="text"
+                      required
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(event) => setIdentifier(event.target.value)}
+                      placeholder="you@example.sz or +268 76XX XXXX"
+                      className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 text-sm text-navy-900 focus:border-gold-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-gold-300 shadow-luxury transition hover:brightness-110 disabled:opacity-60"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Signing in...
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-4 w-4" />
-                  Sign in
-                </>
-              )}
-            </button>
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="text-xs font-semibold uppercase tracking-wider text-navy-600"
+                  >
+                    Password
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
+                    <input
+                      id="login-password"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="Your account password"
+                      className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 text-sm text-navy-900 focus:border-gold-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-gold-300 shadow-luxury transition hover:brightness-110 disabled:opacity-60"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Signing in...
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="h-4 w-4" />
+                      Sign in
+                    </>
+                  )}
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="login-email"
+                    className="text-xs font-semibold uppercase tracking-wider text-navy-600"
+                  >
+                    Email address
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (codeSent) {
+                          setCodeSent(false);
+                          setCode("");
+                          setInfo(null);
+                        }
+                      }}
+                      placeholder="you@example.sz"
+                      className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 text-sm text-navy-900 focus:border-gold-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRequestCode()}
+                  disabled={sendingCode}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-navy-900/15 bg-white px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-navy-800 transition hover:border-gold-400 disabled:opacity-60"
+                >
+                  {sendingCode ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Sending code...
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="h-4 w-4" />
+                      {codeSent ? "Resend verification code" : "Send verification code"}
+                    </>
+                  )}
+                </button>
+
+                {codeSent && (
+                  <div>
+                    <label
+                      htmlFor="login-code"
+                      className="text-xs font-semibold uppercase tracking-wider text-navy-600"
+                    >
+                      6-digit verification code
+                    </label>
+                    <div className="relative mt-1.5">
+                      <ShieldCheck className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-400" />
+                      <input
+                        id="login-code"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={6}
+                        required
+                        autoComplete="one-time-code"
+                        value={code}
+                        onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="Enter the code from your email"
+                        className="w-full rounded-2xl border border-navy-900/15 bg-alabaster-50 px-4 py-3 pl-11 font-mono text-lg tracking-[0.35em] text-navy-900 focus:border-gold-400 focus:outline-none"
+                      />
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-navy-500">
+                      Check your inbox and spam folder. The code expires in 10 minutes and can be used once.
+                    </p>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={verifyingCode || !codeSent}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-gold-300 shadow-luxury transition hover:brightness-110 disabled:opacity-60"
+                >
+                  {verifyingCode ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Verifying...
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="h-4 w-4" />
+                      Verify &amp; sign in
+                    </>
+                  )}
+                </button>
+              </>
+            )}
 
             <div className="flex items-start gap-2.5 rounded-2xl bg-alabaster-100 p-3.5 text-[11px] leading-relaxed text-navy-700">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold-600" />
               <span>
                 Your ROOMZA account links your verified identity to bookings made on the website and
-                WhatsApp. Never share your password or MoMo PIN.
+                WhatsApp. Never share your password, email code or MoMo PIN.
               </span>
             </div>
 

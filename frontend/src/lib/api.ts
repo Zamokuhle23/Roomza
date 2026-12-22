@@ -175,6 +175,16 @@ export const roomzaApi = {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
+  customerRequestEmailCode: (email: string) =>
+    request<{ detail: string; expires_in_minutes: number }>("/auth/customer/email/request-code/", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  customerVerifyEmailCode: (email: string, code: string) =>
+    request<CustomerAuthResponse>("/auth/customer/email/verify-code/", {
+      method: "POST",
+      body: JSON.stringify({ email, code }),
+    }),
   customerMe: (token: string) => request<CustomerProfile>("/auth/customer/me/", { token }),
   refreshToken: (refresh: string) =>
     request<{ access: string }>("/auth/refresh/", {

@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import logging
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.bookings.models import Customer
 from apps.core.phone import normalize_phone, phone_matches
+
+from .models import EmailLoginCode
+
+logger = logging.getLogger(__name__)
 
 
 class CustomerAccountError(Exception):
@@ -41,6 +53,10 @@ def customer_payload(customer: Customer) -> dict:
         "identity_verified": customer.identity_verified,
         "identity_verified_at": (
             customer.identity_verified_at.isoformat() if customer.identity_verified_at else None
+        ),
+        "email_verified": bool(customer.email_verified_at),
+        "email_verified_at": (
+            customer.email_verified_at.isoformat() if customer.email_verified_at else None
         ),
         "has_account": customer.has_account,
         "account_linked": customer.has_account,
@@ -118,6 +134,209 @@ def authenticate_customer(identifier: str | None, password: str | None) -> Custo
             status_code=401,
         )
     return customer
+
+
+def _normalized_email_or_error(email: str | None) -> str:
+    normalized = normalize_email(email)
+    if not normalized:
+        raise CustomerAccountError("Enter your email address.", code="invalid_email", status_code=400)
+    try:
+        validate_email(normalized)
+    except DjangoValidationError as exc:
+        raise CustomerAccountError(
+            "Enter a valid email address.",
+            code="invalid_email",
+            status_code=400,
+        ) from exc
+    return normalized
+
+
+def _email_delivery_configured() -> bool:
+    if settings.EMAIL_BACKEND.endswith("locmem.EmailBackend"):
+        return True
+    return bool(settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL)
+
+
+def _send_login_code_email(customer: Customer, code: str) -> None:
+    ttl_minutes = max(int(getattr(settings, "EMAIL_CODE_TTL_MINUTES", 10) or 10), 1)
+    subject = "Your ROOMZA sign-in code"
+    body = (
+        f"Hello {customer.full_name or 'there'},\n\n"
+        f"Your ROOMZA email sign-in code is: {code}\n\n"
+        f"This code expires in {ttl_minutes} minutes and can be used once. "
+        "If you did not request this code, ignore this email and keep your account secure.\n\n"
+        "ROOMZA will never ask you to share this code by WhatsApp, phone or email.\n"
+    )
+    send_mail(
+        subject,
+        body,
+        settings.DEFAULT_FROM_EMAIL,
+        [customer.email],
+        fail_silently=False,
+    )
+
+
+def request_customer_email_code(email: str | None, *, requested_ip: str | None = None) -> dict:
+    normalized_email = _normalized_email_or_error(email)
+    if not _email_delivery_configured():
+        raise CustomerAccountError(
+            "Email sign-in is not configured on this server yet.",
+            code="email_not_configured",
+            status_code=503,
+        )
+    customer = (
+        Customer.objects.select_related("user")
+        .filter(email__iexact=normalized_email, user__isnull=False)
+        .order_by("-updated_at")
+        .first()
+    )
+    generic = {
+        "detail": (
+            "If a ROOMZA customer account exists for this email, we sent a 6-digit sign-in code. "
+            "The code expires shortly and can be used once."
+        ),
+        "expires_in_minutes": max(int(getattr(settings, "EMAIL_CODE_TTL_MINUTES", 10) or 10), 1),
+    }
+    if not customer or not customer.user or not customer.user.is_active:
+        return generic
+    customer.email = normalized_email
+    now = timezone.now()
+    ttl_minutes = max(int(getattr(settings, "EMAIL_CODE_TTL_MINUTES", 10) or 10), 1)
+    resend_seconds = max(int(getattr(settings, "EMAIL_CODE_RESEND_SECONDS", 60) or 60), 0)
+    max_attempts = max(int(getattr(settings, "EMAIL_CODE_MAX_ATTEMPTS", 5) or 5), 1)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    code_row = None
+    with transaction.atomic():
+        locked_customer = Customer.objects.select_for_update().select_related("user").get(pk=customer.pk)
+        if not locked_customer.user_id or not locked_customer.user.is_active:
+            return generic
+        active_codes = EmailLoginCode.objects.select_for_update().filter(
+            customer=locked_customer,
+            purpose=EmailLoginCode.PURPOSE_LOGIN,
+            used_at__isnull=True,
+        )
+        latest = active_codes.order_by("-created_at").first()
+        if latest and resend_seconds and latest.created_at > now - timedelta(seconds=resend_seconds):
+            wait_seconds = max(
+                int((latest.created_at + timedelta(seconds=resend_seconds) - now).total_seconds()),
+                1,
+            )
+            raise CustomerAccountError(
+                f"Please wait {wait_seconds} seconds before requesting another sign-in code.",
+                code="code_recently_sent",
+                status_code=429,
+            )
+        active_codes.update(used_at=now)
+        code_row = EmailLoginCode.objects.create(
+            customer=locked_customer,
+            email=normalized_email,
+            purpose=EmailLoginCode.PURPOSE_LOGIN,
+            code_hash="",
+            expires_at=now + timedelta(minutes=ttl_minutes),
+            max_attempts=max_attempts,
+            requested_ip=requested_ip,
+        )
+        code_row.set_code(code)
+        code_row.save(update_fields=["code_hash"])
+    try:
+        _send_login_code_email(customer, code)
+    except Exception as exc:
+        code_row.delete()
+        logger.warning("Could not send ROOMZA email sign-in code for customer %s: %s", customer.pk, exc)
+        raise CustomerAccountError(
+            "Email sign-in is temporarily unavailable. Please try again in a moment.",
+            code="email_delivery_failed",
+            status_code=503,
+        ) from exc
+    return generic
+
+
+def authenticate_customer_with_email_code(email: str | None, code: str | None) -> Customer:
+    normalized_email = normalize_email(email)
+    clean_code = str(code or "").strip().replace(" ", "")
+    if not clean_code or len(clean_code) != 6 or not clean_code.isdigit():
+        raise CustomerAccountError(
+            "Enter the 6-digit code sent to your email.",
+            code="invalid_code",
+            status_code=400,
+        )
+    if not normalized_email:
+        raise CustomerAccountError(
+            "Enter the email address that received the sign-in code.",
+            code="invalid_email",
+            status_code=400,
+        )
+    now = timezone.now()
+    error: CustomerAccountError | None = None
+    verified_customer: Customer | None = None
+    with transaction.atomic():
+        customer = (
+            Customer.objects.select_for_update()
+            .select_related("user")
+            .filter(email__iexact=normalized_email, user__isnull=False)
+            .order_by("-updated_at")
+            .first()
+        )
+        if not customer or not customer.user_id or not customer.user.is_active:
+            error = CustomerAccountError(
+                "That sign-in code is invalid or has expired. Request a new code and try again.",
+                code="invalid_code",
+                status_code=401,
+            )
+        else:
+            code_row = (
+                EmailLoginCode.objects.select_for_update()
+                .filter(
+                    customer=customer,
+                    purpose=EmailLoginCode.PURPOSE_LOGIN,
+                    used_at__isnull=True,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if not code_row:
+                error = CustomerAccountError(
+                    "That sign-in code is invalid or has expired. Request a new code and try again.",
+                    code="code_expired",
+                    status_code=401,
+                )
+            elif code_row.expires_at <= now:
+                code_row.used_at = now
+                code_row.save(update_fields=["used_at"])
+                error = CustomerAccountError(
+                    "That sign-in code has expired. Request a new code and try again.",
+                    code="code_expired",
+                    status_code=401,
+                )
+            elif code_row.attempts >= code_row.max_attempts:
+                code_row.used_at = now
+                code_row.save(update_fields=["used_at"])
+                error = CustomerAccountError(
+                    "Too many incorrect attempts. Request a new sign-in code.",
+                    code="too_many_attempts",
+                    status_code=429,
+                )
+            elif not code_row.matches_code(clean_code):
+                code_row.attempts += 1
+                if code_row.attempts >= code_row.max_attempts:
+                    code_row.used_at = now
+                code_row.save(update_fields=["attempts", "used_at"])
+                error = CustomerAccountError(
+                    "That sign-in code is incorrect. Check the code and try again.",
+                    code="invalid_code",
+                    status_code=401,
+                )
+            else:
+                code_row.used_at = now
+                code_row.save(update_fields=["used_at"])
+                if not customer.email_verified_at:
+                    customer.email_verified_at = now
+                    customer.save(update_fields=["email_verified_at", "updated_at"])
+                verified_customer = customer
+    if error is not None:
+        raise error
+    assert verified_customer is not None
+    return verified_customer
 
 
 def register_user_for_customer(

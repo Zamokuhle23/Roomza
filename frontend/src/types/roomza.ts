@@ -192,6 +192,8 @@ export interface CustomerProfile {
   identity_status: IdentityStatus;
   identity_verified: boolean;
   identity_verified_at: string | null;
+  email_verified?: boolean;
+  email_verified_at?: string | null;
   has_account: boolean;
   account_linked: boolean;
   can_book: boolean;

@@ -30,6 +30,7 @@ class Customer(models.Model):
     )
     full_name = models.CharField(max_length=160)
     email = models.EmailField()
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     phone = models.CharField(max_length=40)
     whatsapp_number = models.CharField(max_length=40, blank=True, db_index=True)
     notes = models.TextField(blank=True)

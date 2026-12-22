@@ -12,9 +12,11 @@ from apps.identity.services import RegistrationError, public_session_payload, re
 from .services import (
     CustomerAccountError,
     authenticate_customer,
+    authenticate_customer_with_email_code,
     customer_auth_payload,
     customer_payload,
     get_customer_for_user,
+    request_customer_email_code,
 )
 
 User = get_user_model()
@@ -96,6 +98,44 @@ class CustomerLoginView(APIView):
             customer = authenticate_customer(
                 str(request.data.get("identifier") or ""),
                 str(request.data.get("password") or ""),
+            )
+            payload = customer_auth_payload(customer)
+        except CustomerAccountError as exc:
+            return Response({"detail": str(exc), "code": exc.code}, status=exc.status_code)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+def _client_ip(request) -> str | None:
+    forwarded = str(request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip()
+    return forwarded or request.META.get("REMOTE_ADDR") or None
+
+
+class CustomerEmailCodeRequestView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "customer_auth"
+
+    def post(self, request):
+        try:
+            payload = request_customer_email_code(
+                request.data.get("email"),
+                requested_ip=_client_ip(request),
+            )
+        except CustomerAccountError as exc:
+            return Response({"detail": str(exc), "code": exc.code}, status=exc.status_code)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class CustomerEmailCodeVerifyView(APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "customer_auth"
+
+    def post(self, request):
+        try:
+            customer = authenticate_customer_with_email_code(
+                request.data.get("email"),
+                request.data.get("code"),
             )
             payload = customer_auth_payload(customer)
         except CustomerAccountError as exc:
