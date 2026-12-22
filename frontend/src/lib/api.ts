@@ -46,8 +46,13 @@ import type {
   WhatsAppStats,
 } from "@/types/roomza";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000/api";
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+const defaultApiBase =
+  process.env.NODE_ENV === "production"
+    ? "https://roomza-api.145.241.187.64.sslip.io/api"
+    : "http://127.0.0.1:8000/api";
+
+export const API_BASE = configuredApiBase || defaultApiBase;
 
 export class ApiError extends Error {
   status: number;
