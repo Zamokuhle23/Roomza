@@ -314,7 +314,7 @@ IDENTITY_RETENTION_DAYS=30
 
 - **Backend API:** `https://roomza-api.145.241.187.64.sslip.io` (HTTPS via Let's Encrypt/Nginx). Gunicorn listens internally on the new port `127.0.0.1:8010`, service `roomza-backend.service`.
 - **Repository checkout on Ubuntu:** `/home/ubuntu/Roomza` (app at `/home/ubuntu/Roomza/backend`), pulled from `https://github.com/Zamokuhle23/Roomza.git` branch `main`. Runtime `.env` (chmod `600`) is untracked on the server.
-- **Persistent storage:** `/home/ubuntu/roomza-shared/{media,private_media,staticfiles}`; private media is `700`. PostgreSQL database `roomza` uses a dedicated role; Redis uses cache DB `3`.
+- **Persistent storage:** `/var/www/roomza-media` (public property photos served by Nginx `/media/`, group-readable by `www-data`), `/home/ubuntu/roomza-shared/{private_media,staticfiles}` (private media is `700`). PostgreSQL database `roomza` uses a dedicated role; Redis uses cache DB `3`.
 - **Reverse proxy:** Nginx config in `deploy/ubuntu/roomza-api.conf`, bootstrap ACME config `roomza-api.bootstrap.conf`. Let's Encrypt renewal is handled by Certbot.
 - **Hardening:** `DJANGO_DEBUG=False`, strong secret key, host/CORS restrictions, HTTPS redirect, secure cookies, HSTS preload, WhiteNoise static serving, reverse-proxy SSL header, deploy check passes with no warnings. Identity remains `manual` review; MoMo and WhatsApp credentials remain unset.
 - **Email login:** Gmail SMTP is configured server-side (`EMAIL_HOST_USER=roomzateam@gmail.com`, `DEFAULT_FROM_EMAIL=roomzateam@gmail.com`; Gmail App Password stored only in untracked `/home/ubuntu/Roomza/backend/.env`). `/login` exposes Email code verification and marks `email_verified_at` on success.
