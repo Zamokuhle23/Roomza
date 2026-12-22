@@ -332,7 +332,7 @@ IDENTITY_RETENTION_DAYS=30
   sudo systemctl status roomza-backend.service --no-pager
   sudo journalctl -u roomza-backend.service -n 50 --no-pager
   ```
-- **Vercel frontend:** set project root to `frontend`, environment variable `NEXT_PUBLIC_API_URL=https://roomza-api.145.241.187.64.sslip.io/api` (include `/api`), then redeploy. Update backend `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES` and `ROOMZA_PUBLIC_BASE_URL` to the final Vercel domain and restart `roomza-backend`.
+- **Vercel frontend:** production custom domain is `https://www.roomza.site`; set project root to `frontend`, environment variable `NEXT_PUBLIC_API_URL=https://roomza-api.145.241.187.64.sslip.io/api` (include `/api`), then redeploy. Backend CORS/CSRF/public base URL are configured for `https://www.roomza.site` and `https://roomza.site`; restart `roomza-backend` after changing them.
 - **Admin:** `https://roomza-api.145.241.187.64.sslip.io/django-admin/`. Create a new admin with `createsuperuser`; do not run `seed_roomza` in production.
 - **Still intentionally disabled:** MTN MoMo, WhatsApp/Meta, external AI/identity providers. Payment endpoints return a controlled not-configured error until credentials and callback URLs are added. Legal/regulatory review and off-site backup/monitoring remain operational/account-owner tasks.
 
